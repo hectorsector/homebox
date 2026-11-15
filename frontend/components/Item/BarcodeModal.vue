@@ -314,15 +314,17 @@
       return false;
     }
 
-    // Scanning the same product again bumps its quantity instead of adding a duplicate row
+    // Scanning the same product again bumps its quantity instead of adding a duplicate row,
+    // and moves it back to the top since the list is ordered most recent scan first
     const existing = entries.value.find(e => e.barcode === code);
     if (existing) {
       existing.quantity += 1;
+      entries.value = [existing, ...entries.value.filter(e => e.id !== existing.id)];
       toast.info(t("components.item.product_import.quantity_increased", { barcode: code, count: existing.quantity }));
       return true;
     }
 
-    entries.value.push({
+    entries.value.unshift({
       id: nextEntryId++,
       barcode: code,
       quantity: 1,
@@ -331,7 +333,7 @@
       selected: -1,
     });
     // Look the entry up through the reactive array so status updates re-render
-    lookup(entries.value[entries.value.length - 1]!);
+    lookup(entries.value[0]!);
     return true;
   }
 
@@ -413,7 +415,8 @@
     importing.value = true;
     const created: number[] = [];
 
-    for (const entry of selected) {
+    // The list is newest first; create oldest first so items are added in scan order
+    for (const entry of [...selected].reverse()) {
       const p = entry.products[entry.selected]!;
       const { error, data } = await api.items.create({
         parentId: locationId,
