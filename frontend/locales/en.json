@@ -281,6 +281,11 @@
                 "scan_with_camera": "Scan with camera",
                 "search_item": "Search product",
                 "skipped": "Skipped — select a result to import it",
+                "speech_disable": "Stop reading results aloud",
+                "speech_enable": "Read results aloud",
+                "speech_failed": "Lookup failed",
+                "speech_not_found": "Not found",
+                "speech_quantity": "{name}, quantity {count}",
                 "title": "Import product"
             },
             "selector": {

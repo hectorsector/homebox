@@ -37,6 +37,21 @@
         >
           <MdiBarcodeScan class="size-5" />
         </Button>
+        <Button
+          v-if="speechSupported"
+          variant="outline"
+          class="mt-auto h-10"
+          :title="
+            speakResults
+              ? $t('components.item.product_import.speech_disable')
+              : $t('components.item.product_import.speech_enable')
+          "
+          :aria-pressed="speakResults"
+          @click="toggleSpeech"
+        >
+          <MdiVolumeHigh v-if="speakResults" class="size-5" />
+          <MdiVolumeOff v-else class="size-5" />
+        </Button>
       </div>
 
       <Separator />
@@ -198,6 +213,9 @@
   import MdiBarcodeScan from "~icons/mdi/barcode-scan";
   import MdiClose from "~icons/mdi/close";
   import MdiLoading from "~icons/mdi/loading";
+  import MdiVolumeHigh from "~icons/mdi/volume-high";
+  import MdiVolumeOff from "~icons/mdi/volume-off";
+  import { useLocalStorage } from "@vueuse/core";
   import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
   import { Separator } from "@/components/ui/separator";
@@ -212,7 +230,7 @@
   import { useEntityTypeStore } from "~~/stores/entityTypes";
 
   const { openDialog, closeDialog, registerOpenDialogCallback } = useDialog();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   type ScanEntry = {
     id: number;
@@ -230,6 +248,34 @@
   const entries = ref<ScanEntry[]>([]);
   const errorMessage = ref<string | null>(null);
   const importing = ref(false);
+
+  // Read each lookup result aloud so a scan session doesn't need eyes on the screen.
+  // Per-browser preference, on by default.
+  const speechSupported = import.meta.client && "speechSynthesis" in window;
+  const speakResults = useLocalStorage("homebox/preferences/barcode-speech", true);
+  // Long product titles are cut down so back-to-back scans don't queue up minutes of speech
+  const SPOKEN_NAME_MAX_WORDS = 8;
+
+  function speak(text: string) {
+    if (!speechSupported || !speakResults.value) {
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = locale.value;
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function spokenName(entry: ScanEntry): string {
+    const name = entry.products[Math.max(entry.selected, 0)]?.item.name ?? "";
+    return name.split(/\s+/).slice(0, SPOKEN_NAME_MAX_WORDS).join(" ");
+  }
+
+  function toggleSpeech() {
+    speakResults.value = !speakResults.value;
+    if (!speakResults.value && speechSupported) {
+      window.speechSynthesis.cancel();
+    }
+  }
   let nextEntryId = 0;
 
   const selectedEntries = computed(() => entries.value.filter(e => e.selected >= 0 && e.products[e.selected]));
@@ -351,6 +397,11 @@
       existing.quantity += 1;
       entries.value = [existing, ...entries.value.filter(e => e.id !== existing.id)];
       toast.info(t("components.item.product_import.quantity_increased", { barcode: code, count: existing.quantity }));
+      if (existing.status === "found") {
+        speak(
+          t("components.item.product_import.speech_quantity", { name: spokenName(existing), count: existing.quantity })
+        );
+      }
       return true;
     }
 
@@ -391,6 +442,14 @@
       entry.status = "error";
       entry.error = t("components.item.product_import.error_exception") + error;
       console.error(entry.error);
+    }
+
+    if (entry.status === "found") {
+      speak(spokenName(entry));
+    } else if (entry.status === "not_found") {
+      speak(t("components.item.product_import.speech_not_found"));
+    } else {
+      speak(t("components.item.product_import.speech_failed"));
     }
   }
 
