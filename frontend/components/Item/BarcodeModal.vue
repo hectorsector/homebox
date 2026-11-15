@@ -1,6 +1,6 @@
 <template>
   <Dialog :dialog-id="DialogID.ProductImport">
-    <DialogContent :class="'w-full md:max-w-xl lg:max-w-4xl'">
+    <DialogContent :class="'max-h-[90vh] w-full overflow-y-auto md:max-w-xl lg:max-w-4xl'">
       <DialogHeader>
         <DialogTitle>{{ $t("components.item.product_import.title") }}</DialogTitle>
       </DialogHeader>
@@ -14,26 +14,28 @@
         <span class="text-sm font-medium">{{ errorMessage }}</span>
       </div>
 
-      <div class="flex items-center gap-3">
+      <!-- The input is never disabled so a keyboard-wedge scanner can fire barcodes back to back
+           while earlier lookups are still in flight. -->
+      <div ref="barcodeInputWrapper" class="flex items-center gap-3">
         <FormTextField
           v-model="barcode"
-          :disabled="searching"
-          class="w-[30%]"
+          class="grow"
           :label="$t('components.item.product_import.barcode')"
-          @keyup.enter="retrieveProductInfo(barcode)"
+          :placeholder="$t('components.item.product_import.scan_placeholder')"
+          autocomplete="off"
+          @keydown.enter.prevent="submitBarcode"
         />
+        <Button class="mt-auto h-10" @click="submitBarcode">
+          <MdiBarcode class="size-5" />
+          {{ $t("components.item.product_import.search_item") }}
+        </Button>
         <Button
-          :variant="searching ? 'destructive' : 'default'"
+          variant="outline"
           class="mt-auto h-10"
-          @click="retrieveProductInfo(barcode)"
+          :title="$t('components.item.product_import.scan_with_camera')"
+          @click="openScanner"
         >
-          <MdiLoading v-if="searching" class="animate-spin" />
-          <div v-if="!searching" class="relative mx-2">
-            <div class="absolute inset-0 flex items-center justify-center">
-              <MdiBarcode class="size-5 group-hover:hidden" />
-            </div>
-          </div>
-          {{ searching ? $t("global.cancel") : $t("components.item.product_import.search_item") }}
+          <MdiBarcodeScan class="size-5" />
         </Button>
       </div>
 
@@ -62,46 +64,118 @@
           </TableHeader>
 
           <TableBody>
-            <TableRow
-              v-for="(p, index) in products"
-              :key="index"
-              class="cursor-pointer"
-              :class="{ selected: selectedRow === index }"
-              @click="selectProduct(index)"
-            >
-              <TableCell
-                v-for="h in headers"
-                :key="h.value"
-                :class="{
-                  'text-center': h.align === 'center',
-                }"
-              >
-                <template v-if="h.type === 'name'">
-                  <div class="flex items-center space-x-4">
-                    <img :src="p.imageBase64" class="w-16 rounded object-fill shadow-sm" alt="Product's photo" />
-                    <span class="text-sm font-medium">
-                      {{ p.item.name }}
+            <template v-for="entry in entries" :key="entry.id">
+              <!-- One header row per scanned barcode -->
+              <TableRow class="bg-muted/50 hover:bg-muted/50">
+                <TableCell :colspan="headers.length">
+                  <div class="flex items-center gap-3">
+                    <MdiBarcode class="size-4 shrink-0" />
+                    <span class="font-mono text-sm">{{ entry.barcode }}</span>
+                    <MdiLoading v-if="entry.status === 'searching'" class="size-4 animate-spin" />
+                    <span v-else-if="entry.status === 'not_found'" class="text-sm text-muted-foreground">
+                      {{ $t("components.item.product_import.error_not_found") }}
                     </span>
+                    <span v-else-if="entry.status === 'error'" class="text-sm text-destructive">
+                      {{ entry.error }}
+                    </span>
+                    <span v-else-if="entry.selected === -1" class="text-sm text-muted-foreground">
+                      {{ $t("components.item.product_import.skipped") }}
+                    </span>
+                    <span class="grow" />
+                    <Button v-if="entry.status === 'error'" variant="ghost" size="sm" @click="lookup(entry)">
+                      {{ $t("components.item.product_import.retry") }}
+                    </Button>
+                    <label class="flex items-center gap-2 text-sm">
+                      {{ $t("global.quantity") }}
+                      <Input v-model.number="entry.quantity" type="number" min="1" class="h-8 w-20" />
+                    </label>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="size-8"
+                      :title="$t('components.item.product_import.remove')"
+                      @click="removeEntry(entry.id)"
+                    >
+                      <MdiClose class="size-4" />
+                    </Button>
                   </div>
-                </template>
-                <template v-else-if="h.type === 'url'">
-                  <NuxtLink class="underline" :to="'https://' + extractValue(p, h.value)" target="_blank">{{
-                    extractValue(p, h.value)
-                  }}</NuxtLink>
-                </template>
+                </TableCell>
+              </TableRow>
 
-                <slot v-else :name="cell(h)">
-                  {{ extractValue(p, h.value) }}
-                </slot>
+              <TableRow
+                v-for="(p, index) in entry.products"
+                :key="`${entry.id}-${index}`"
+                class="cursor-pointer"
+                :class="{ selected: entry.selected === index }"
+                @click="selectProduct(entry, index)"
+              >
+                <TableCell
+                  v-for="h in headers"
+                  :key="h.value"
+                  :class="{
+                    'text-center': h.align === 'center',
+                  }"
+                >
+                  <template v-if="h.type === 'name'">
+                    <div class="flex items-center space-x-4">
+                      <img
+                        v-if="p.imageBase64"
+                        :src="p.imageBase64"
+                        class="w-16 rounded object-fill shadow-sm"
+                        alt="Product's photo"
+                      />
+                      <span class="whitespace-normal text-sm font-medium">
+                        {{ p.item.name }}
+                      </span>
+                    </div>
+                  </template>
+                  <template v-else-if="h.type === 'url'">
+                    <NuxtLink class="underline" :to="'https://' + extractValue(p, h.value)" target="_blank">{{
+                      extractValue(p, h.value)
+                    }}</NuxtLink>
+                  </template>
+
+                  <slot v-else :name="cell(h)">
+                    {{ extractValue(p, h.value) }}
+                  </slot>
+                </TableCell>
+              </TableRow>
+            </template>
+
+            <TableRow v-if="entries.length === 0" class="hover:bg-transparent">
+              <TableCell :colspan="headers.length" class="py-6 text-center text-sm text-muted-foreground">
+                {{ $t("components.item.product_import.empty") }}
               </TableCell>
             </TableRow>
           </TableBody>
         </Table>
       </BaseCard>
 
-      <DialogFooter>
-        <Button type="button" :disabled="selectedRow === -1" @click="createItem">
-          {{ $t("components.item.product_import.import_selected") }}
+      <!-- Bulk import destination; a single import goes through the full create dialog instead -->
+      <div v-if="selectedEntries.length > 1" class="grid gap-3 md:grid-cols-2">
+        <LocationSelector v-model="location" />
+        <div class="flex flex-col gap-1">
+          <Label class="px-1">{{ $t("global.entity_type") }}</Label>
+          <EntitySelector
+            :selected-entity-type="entityTypeId ?? undefined"
+            :entity-types="itemTypes"
+            @entity-type-changed="(id: string) => (entityTypeId = id)"
+          />
+        </div>
+        <TagSelector v-model="tagIds" :tags="tags ?? []" class="md:col-span-2" />
+      </div>
+
+      <DialogFooter class="gap-2">
+        <Button v-if="entries.length > 0" type="button" variant="outline" :disabled="importing" @click="clearEntries">
+          {{ $t("components.item.product_import.clear") }}
+        </Button>
+        <Button type="button" :disabled="selectedEntries.length === 0 || importing || pending" @click="importSelected">
+          <MdiLoading v-if="importing" class="animate-spin" />
+          {{
+            selectedEntries.length > 1
+              ? $t("components.item.product_import.import_count", { count: selectedEntries.length })
+              : $t("components.item.product_import.import_selected")
+          }}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -112,25 +186,63 @@
   import { useI18n } from "vue-i18n";
   import { DialogID } from "@/components/ui/dialog-provider/utils";
   import { Button } from "~/components/ui/button";
-  import type { BarcodeProduct } from "~~/lib/api/types/data-contracts";
+  import { Input } from "~/components/ui/input";
+  import { Label } from "~/components/ui/label";
+  import { toast } from "@/components/ui/sonner";
+  import type { BarcodeProduct, EntitySummary } from "~~/lib/api/types/data-contracts";
+  import { AttachmentTypes } from "~~/lib/api/types/non-generated";
   import { useDialog } from "~/components/ui/dialog-provider";
   import MdiAlertCircleOutline from "~icons/mdi/alert-circle-outline";
   import MdiBarcode from "~icons/mdi/barcode";
+  import MdiBarcodeScan from "~icons/mdi/barcode-scan";
+  import MdiClose from "~icons/mdi/close";
   import MdiLoading from "~icons/mdi/loading";
   import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
   import { Separator } from "@/components/ui/separator";
   import BaseCard from "@/components/Base/Card.vue";
   import FormTextField from "@/components/Form/TextField.vue";
+  import LocationSelector from "~/components/Location/Selector.vue";
+  import TagSelector from "~/components/Tag/Selector.vue";
+  import EntitySelector from "~/components/Entity/Selector.vue";
+  import { dataURLtoFile } from "~/components/Form/photo-uploader";
+  import { useLocationStore } from "~~/stores/locations";
+  import { useTagStore } from "~/stores/tags";
+  import { useEntityTypeStore } from "~~/stores/entityTypes";
 
-  const { openDialog, registerOpenDialogCallback } = useDialog();
+  const { openDialog, closeDialog, registerOpenDialogCallback } = useDialog();
   const { t } = useI18n();
 
-  const searching = ref(false);
+  type ScanEntry = {
+    id: number;
+    barcode: string;
+    quantity: number;
+    status: "searching" | "found" | "not_found" | "error";
+    error?: string;
+    products: BarcodeProduct[];
+    // Index into products, or -1 to skip this barcode on import
+    selected: number;
+  };
+
   const barcode = ref<string>("");
-  const products = ref<BarcodeProduct[] | null>(null);
-  const selectedRow = ref(-1);
+  const barcodeInputWrapper = ref<HTMLElement | null>(null);
+  const entries = ref<ScanEntry[]>([]);
   const errorMessage = ref<string | null>(null);
+  const importing = ref(false);
+  let nextEntryId = 0;
+
+  const selectedEntries = computed(() => entries.value.filter(e => e.selected >= 0 && e.products[e.selected]));
+  const pending = computed(() => entries.value.some(e => e.status === "searching"));
+
+  const locationsStore = useLocationStore();
+  const tagStore = useTagStore();
+  const tags = computed(() => tagStore.tags);
+  const entityTypeStore = useEntityTypeStore();
+  const itemTypes = computed(() => entityTypeStore.itemTypes);
+
+  const location = ref<EntitySummary | null>(null);
+  const entityTypeId = ref<string | null>(null);
+  const tagIds = ref<string[]>([]);
 
   type BarcodeTableHeader = {
     text: string;
@@ -156,23 +268,23 @@
 
   onMounted(() => {
     const cleanup = registerOpenDialogCallback(DialogID.ProductImport, params => {
-      selectedRow.value = -1;
-      searching.value = false;
       errorMessage.value = null;
+      importing.value = false;
 
-      if (params?.barcode) {
-        // Reset if the barcode is different
-        if (params.barcode !== barcode.value) {
-          barcode.value = params.barcode;
-
-          retrieveProductInfo(barcode.value).then(() => {
-            console.log("Processing finished");
-          });
-        }
-      } else {
-        barcode.value = "";
-        products.value = null;
+      if (!location.value && locationsStore.allLocations.length > 0) {
+        location.value = locationsStore.allLocations[0] ?? null;
       }
+      if (!entityTypeId.value) {
+        entityTypeId.value = itemTypes.value[0]?.id ?? null;
+      }
+
+      // Scanned entries persist across opens (e.g. bouncing to the camera scanner and back)
+      // until they are imported or cleared.
+      if (params?.barcode) {
+        addBarcode(params.barcode);
+      }
+
+      focusBarcodeInput();
     });
 
     onUnmounted(cleanup);
@@ -180,52 +292,176 @@
 
   const api = useUserApi();
 
-  function createItem() {
-    if (
-      products.value !== null &&
-      products.value.length > 0 &&
-      selectedRow.value >= 0 &&
-      selectedRow.value < products.value.length
-    ) {
-      const p = products.value![selectedRow.value];
+  function focusBarcodeInput() {
+    nextTick(() => {
+      barcodeInputWrapper.value?.querySelector("input")?.focus();
+    });
+  }
+
+  function submitBarcode() {
+    if (addBarcode(barcode.value)) {
+      barcode.value = "";
+    }
+    focusBarcodeInput();
+  }
+
+  function addBarcode(raw: string): boolean {
+    errorMessage.value = null;
+    const code = raw?.trim() ?? "";
+
+    if (code.length === 0 || !/^[0-9]+$/.test(code)) {
+      errorMessage.value = t("components.item.product_import.error_invalid_barcode");
+      return false;
+    }
+
+    // Scanning the same product again bumps its quantity instead of adding a duplicate row
+    const existing = entries.value.find(e => e.barcode === code);
+    if (existing) {
+      existing.quantity += 1;
+      toast.info(t("components.item.product_import.quantity_increased", { barcode: code, count: existing.quantity }));
+      return true;
+    }
+
+    entries.value.push({
+      id: nextEntryId++,
+      barcode: code,
+      quantity: 1,
+      status: "searching",
+      products: [],
+      selected: -1,
+    });
+    // Look the entry up through the reactive array so status updates re-render
+    lookup(entries.value[entries.value.length - 1]!);
+    return true;
+  }
+
+  async function lookup(entry: ScanEntry) {
+    entry.status = "searching";
+    entry.error = undefined;
+
+    try {
+      const result = await api.products.searchFromBarcode(entry.barcode);
+      if (result.error) {
+        entry.status = "error";
+        entry.error = t("errors.api_failure") + result.error;
+      } else if (!result.data || result.data.length === 0) {
+        entry.status = "not_found";
+        entry.products = [];
+        entry.selected = -1;
+      } else {
+        entry.status = "found";
+        entry.products = result.data;
+        // Pre-select the first match so a scan-and-import run needs no clicking
+        entry.selected = 0;
+      }
+    } catch (error) {
+      entry.status = "error";
+      entry.error = t("components.item.product_import.error_exception") + error;
+      console.error(entry.error);
+    }
+  }
+
+  function removeEntry(id: number) {
+    entries.value = entries.value.filter(e => e.id !== id);
+  }
+
+  function clearEntries() {
+    entries.value = [];
+    errorMessage.value = null;
+    focusBarcodeInput();
+  }
+
+  function openScanner() {
+    openDialog(DialogID.Scanner);
+  }
+
+  function importSelected() {
+    const selected = selectedEntries.value;
+    if (selected.length === 0) {
+      return;
+    }
+
+    if (selected.length === 1) {
+      // A single product keeps the original flow: open the full create dialog for review
+      const entry = selected[0]!;
+      const p = entry.products[entry.selected]!;
+      removeEntry(entry.id);
       openDialog(DialogID.CreateEntity, {
         params: {
           baseType: "item",
           product: p,
         },
       });
-    }
-  }
-
-  async function retrieveProductInfo(barcode: string) {
-    errorMessage.value = null;
-
-    if (!barcode || barcode.trim().length === 0 || !/^[0-9]+$/.test(barcode)) {
-      errorMessage.value = t("components.item.product_import.error_invalid_barcode");
-      console.error(errorMessage.value);
       return;
     }
 
-    products.value = null;
-    searching.value = true;
+    bulkCreate(selected);
+  }
 
-    try {
-      const result = await api.products.searchFromBarcode(barcode.trim());
-      if (result.error) {
-        errorMessage.value = t("errors.api_failure") + result.error;
-        console.error(errorMessage.value);
-      } else {
-        if (result.data === undefined || result.data.length === undefined || result.data.length === 0) {
-          errorMessage.value = t("components.item.product_import.error_not_found");
-        }
+  async function bulkCreate(selected: ScanEntry[]) {
+    const locationId = location.value?.id;
+    const typeId = entityTypeId.value;
+    if (!locationId) {
+      toast.error(t("components.entity.create_modal.toast.please_select_location"));
+      return;
+    }
+    if (!typeId) {
+      toast.error(t("components.entity.create_modal.toast.please_select_entity_type"));
+      return;
+    }
 
-        products.value = result.data;
+    importing.value = true;
+    const created: number[] = [];
+
+    for (const entry of selected) {
+      const p = entry.products[entry.selected]!;
+      const { error, data } = await api.items.create({
+        parentId: locationId,
+        locationId: null,
+        name: p.item.name.slice(0, 255),
+        quantity: Math.max(1, Math.floor(entry.quantity) || 1),
+        description: (p.item.description ?? "").slice(0, 1000),
+        manufacturer: (p.manufacturer ?? "").slice(0, 255),
+        modelNumber: (p.modelNumber ?? "").slice(0, 255),
+        tagIds: tagIds.value,
+        entityTypeId: typeId,
+      });
+
+      if (error) {
+        entry.status = "error";
+        entry.error = t("components.item.product_import.import_failed");
+        console.error(error);
+        continue;
       }
-    } catch (error) {
-      errorMessage.value = t("components.item.product_import.error_exception") + error;
-      console.error(errorMessage.value);
-    } finally {
-      searching.value = false;
+
+      created.push(entry.id);
+
+      if (p.imageURL && p.imageBase64) {
+        const { error: attachError } = await api.items.attachments.add(
+          data.id,
+          dataURLtoFile(p.imageBase64, "product_view.jpg"),
+          "product_view.jpg",
+          AttachmentTypes.Photo,
+          true
+        );
+        if (attachError) {
+          toast.error(t("components.entity.create_modal.toast.upload_failed", { photoName: p.item.name }));
+          console.error(attachError);
+        }
+      }
+    }
+
+    entries.value = entries.value.filter(e => !created.includes(e.id));
+    importing.value = false;
+
+    if (created.length > 0) {
+      toast.success(t("components.item.product_import.import_success", { count: created.length }));
+    }
+
+    // Failed rows stay in the list, marked with an error, so they can be retried
+    if (created.length === selected.length) {
+      closeDialog(DialogID.ProductImport);
+      navigateTo(`/location/${locationId}`);
     }
   }
 
@@ -243,14 +479,9 @@
     return `cell-${h.value.replace(".", "_")}`;
   }
 
-  function selectProduct(index: number) {
-    // Unselect if already selected
-    if (selectedRow.value === index) {
-      selectedRow.value = -1;
-      return;
-    }
-
-    selectedRow.value = index;
+  function selectProduct(entry: ScanEntry, index: number) {
+    // Unselect if already selected, which skips this barcode on import
+    entry.selected = entry.selected === index ? -1 : index;
   }
 </script>
 

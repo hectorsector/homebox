@@ -264,12 +264,23 @@
             },
             "product_import": {
                 "barcode": "Product's barcode",
+                "clear": "Clear all",
                 "db_source": "DB source",
+                "empty": "Scan or type barcodes one after another — each lookup is added to this list.",
                 "error_exception": "Exception occured while retrieving item barcode: ",
                 "error_invalid_barcode": "Invalid barcode provided",
                 "error_not_found": "No product found with given barcode.",
+                "import_count": "Import {count} items",
+                "import_failed": "Import failed",
                 "import_selected": "Import selected",
+                "import_success": "Imported {count} items",
+                "quantity_increased": "{barcode} scanned again — quantity is now {count}",
+                "remove": "Remove",
+                "retry": "Retry",
+                "scan_placeholder": "Scan or enter a barcode and press Enter",
+                "scan_with_camera": "Scan with camera",
                 "search_item": "Search product",
+                "skipped": "Skipped — select a result to import it",
                 "title": "Import product"
             },
             "selector": {
