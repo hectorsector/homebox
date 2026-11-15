@@ -63,8 +63,11 @@ export type DialogParamsMap = {
     itemId: string;
     attachmentId: string;
   };
-  [DialogID.CreateEntity]: { baseType: "item"; product?: BarcodeProduct; subItem?: true } | { baseType: "location" };
-  [DialogID.ProductImport]?: { barcode?: string };
+  [DialogID.CreateEntity]:
+    | { baseType: "item"; product?: BarcodeProduct; subItem?: true; locationId?: string; tagIds?: string[] }
+    | { baseType: "location" };
+  // locationId/tagIds carry the destination chosen in the create dialog through the product import flow
+  [DialogID.ProductImport]?: { barcode?: string; locationId?: string; tagIds?: string[] };
   [DialogID.EditMaintenance]:
     | { type: "create"; itemId: string | string[] }
     | { type: "update"; maintenanceEntry: MaintenanceEntry | MaintenanceEntryWithDetails }

@@ -151,10 +151,11 @@
         </Table>
       </BaseCard>
 
-      <!-- Bulk import destination; a single import goes through the full create dialog instead -->
-      <div v-if="selectedEntries.length > 1" class="grid gap-3 md:grid-cols-2">
+      <!-- Import destination. A single import hands location and tags on to the create dialog;
+           the entity type only applies to bulk imports, since the create dialog picks its own. -->
+      <div v-if="entries.length > 0" class="grid gap-3 md:grid-cols-2">
         <LocationSelector v-model="location" />
-        <div class="flex flex-col gap-1">
+        <div v-if="selectedEntries.length > 1" class="flex flex-col gap-1">
           <Label class="px-1">{{ $t("global.entity_type") }}</Label>
           <EntitySelector
             :selected-entity-type="entityTypeId ?? undefined"
@@ -271,9 +272,7 @@
       errorMessage.value = null;
       importing.value = false;
 
-      if (!location.value && locationsStore.allLocations.length > 0) {
-        location.value = locationsStore.allLocations[0] ?? null;
-      }
+      applyDestination(params?.locationId, params?.tagIds);
       if (!entityTypeId.value) {
         entityTypeId.value = itemTypes.value[0]?.id ?? null;
       }
@@ -291,6 +290,37 @@
   });
 
   const api = useUserApi();
+  const route = useRoute();
+
+  function routeId(segment: string): string | null {
+    if (!route.fullPath.includes(`/${segment}/`)) {
+      return null;
+    }
+    const id = route.params.id;
+    return (Array.isArray(id) ? id[0] : id) ?? null;
+  }
+
+  // Location/tags come from, in order: the create dialog that opened us, the page we were opened on
+  // (only when starting a fresh list, so a scan session isn't redirected mid-way), what was already
+  // chosen here, and finally the first location.
+  function applyDestination(locationId?: string, paramTagIds?: string[]) {
+    const fresh = entries.value.length === 0;
+
+    const locId = locationId ?? (fresh ? routeId("location") : null);
+    const found = locId ? locationsStore.allLocations.find(l => l.id === locId) : undefined;
+    if (found) {
+      location.value = found;
+    } else if (!location.value) {
+      location.value = locationsStore.allLocations[0] ?? null;
+    }
+
+    if (paramTagIds) {
+      tagIds.value = [...paramTagIds];
+    } else if (fresh) {
+      const tagId = routeId("tag");
+      tagIds.value = tagId ? [tagId] : [];
+    }
+  }
 
   function focusBarcodeInput() {
     nextTick(() => {
@@ -392,6 +422,8 @@
         params: {
           baseType: "item",
           product: p,
+          locationId: location.value?.id,
+          tagIds: [...tagIds.value],
         },
       });
       return;

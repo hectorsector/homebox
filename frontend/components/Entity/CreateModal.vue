@@ -621,6 +621,19 @@
       if (tagId.value) {
         form.tags = tags.value.filter(l => l.id === tagId.value).map(l => l.id);
       }
+
+      // Destination handed back from the product import dialog wins over the route defaults
+      if (params.baseType === "item") {
+        if (params.locationId) {
+          const found = locations.value.find(l => l.id === params.locationId);
+          if (found) {
+            form.location = found;
+          }
+        }
+        if (params.tagIds) {
+          form.tags = [...params.tagIds];
+        }
+      }
     });
 
     onUnmounted(cleanup);
@@ -781,6 +794,11 @@
   }
 
   function openBarcodeDialog() {
-    openDialog(DialogID.ProductImport);
+    openDialog(DialogID.ProductImport, {
+      params: {
+        locationId: (form.location?.id as string) || undefined,
+        tagIds: [...form.tags],
+      },
+    });
   }
 </script>
