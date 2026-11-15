@@ -284,6 +284,8 @@
                 "speech_disable": "Stop reading results aloud",
                 "speech_enable": "Read results aloud",
                 "speech_failed": "Lookup failed",
+                "speech_import_failed": "Import failed for {name}",
+                "speech_invalid": "Invalid barcode",
                 "speech_not_found": "Not found",
                 "speech_quantity": "{name}, quantity {count}",
                 "title": "Import product"

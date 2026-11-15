@@ -265,6 +265,41 @@
     window.speechSynthesis.speak(utterance);
   }
 
+  let audioContext: AudioContext | null = null;
+  const ERROR_TONE_MS = 350;
+
+  // Two short low beeps, so a failure is distinguishable from a product name without listening closely
+  function playErrorTone() {
+    if (!import.meta.client || !("AudioContext" in window)) {
+      return;
+    }
+    audioContext ??= new AudioContext();
+    // Browsers start the context suspended until a user gesture; scanning (Enter/click) counts as one
+    audioContext.resume();
+
+    const start = audioContext.currentTime;
+    for (const offset of [0, 0.2]) {
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      osc.type = "square";
+      osc.frequency.value = 220;
+      gain.gain.setValueAtTime(0.15, start + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + offset + 0.15);
+      osc.connect(gain).connect(audioContext.destination);
+      osc.start(start + offset);
+      osc.stop(start + offset + 0.15);
+    }
+  }
+
+  // Failures get the error tone followed by the spoken reason. Both follow the speaker toggle.
+  function announceFailure(text: string) {
+    if (!speakResults.value) {
+      return;
+    }
+    playErrorTone();
+    setTimeout(() => speak(text), ERROR_TONE_MS);
+  }
+
   function spokenName(entry: ScanEntry): string {
     const name = entry.products[Math.max(entry.selected, 0)]?.item.name ?? "";
     return name.split(/\s+/).slice(0, SPOKEN_NAME_MAX_WORDS).join(" ");
@@ -387,6 +422,10 @@
 
     if (code.length === 0 || !/^[0-9]+$/.test(code)) {
       errorMessage.value = t("components.item.product_import.error_invalid_barcode");
+      // Stay quiet on a stray Enter in an empty field; only an actual bad scan gets the error cue
+      if (code.length > 0) {
+        announceFailure(t("components.item.product_import.speech_invalid"));
+      }
       return false;
     }
 
@@ -447,9 +486,9 @@
     if (entry.status === "found") {
       speak(spokenName(entry));
     } else if (entry.status === "not_found") {
-      speak(t("components.item.product_import.speech_not_found"));
+      announceFailure(t("components.item.product_import.speech_not_found"));
     } else {
-      speak(t("components.item.product_import.speech_failed"));
+      announceFailure(t("components.item.product_import.speech_failed"));
     }
   }
 
@@ -526,6 +565,7 @@
         entry.status = "error";
         entry.error = t("components.item.product_import.import_failed");
         console.error(error);
+        announceFailure(t("components.item.product_import.speech_import_failed", { name: spokenName(entry) }));
         continue;
       }
 
