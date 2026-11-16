@@ -308,3 +308,75 @@ func TestSanitizeHeaderRemovesControlCharacters(t *testing.T) {
 		t.Fatalf("unexpected sanitized header: %q", got)
 	}
 }
+
+func TestLookupUPCItemDBRotatesKeys(t *testing.T) {
+	originalClient := barcodeHTTPClient
+	t.Cleanup(func() {
+		barcodeHTTPClient = originalClient
+		upcitemdbKeyIndex.Store(0)
+	})
+
+	// Key "a" is rate limited, "b" works; the trial endpoint is rate limited too.
+	var calls []string
+	barcodeHTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		key := r.Header.Get("user_key")
+		if key == "" {
+			key = "trial"
+		}
+		calls = append(calls, key+" "+r.URL.Path)
+
+		status := http.StatusTooManyRequests
+		body := ""
+		if key == "b" {
+			status = http.StatusOK
+			body = `{"code":"OK","items":[{"ean":"1234567890123","title":"Keyed product"}]}`
+		}
+		return &http.Response{
+			StatusCode: status,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Request:    r,
+		}, nil
+	})}
+
+	upcitemdbKeyIndex.Store(0)
+	products, err := lookupUPCItemDB([]string{"a", "b"}, "1234567890123")
+	if err != nil {
+		t.Fatalf("lookup failed: %v", err)
+	}
+	if len(products) != 1 || products[0].Item.Name != "Keyed product" {
+		t.Fatalf("unexpected products: %+v", products)
+	}
+	if want := []string{"a /prod/v1/lookup", "b /prod/v1/lookup"}; strings.Join(calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+
+	// The next lookup starts at the key that worked rather than retrying the limited one.
+	calls = nil
+	if _, err := lookupUPCItemDB([]string{"a", "b"}, "1234567890123"); err != nil {
+		t.Fatalf("second lookup failed: %v", err)
+	}
+	if want := []string{"b /prod/v1/lookup"}; strings.Join(calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+
+	// With every key limited it falls back to the trial endpoint and reports its error.
+	calls = nil
+	upcitemdbKeyIndex.Store(0)
+	if _, err := lookupUPCItemDB([]string{"a"}, "1234567890123"); err == nil {
+		t.Fatal("expected an error when every key and the trial API are rate limited")
+	}
+	if want := []string{"a /prod/v1/lookup", "trial /prod/trial/lookup"}; strings.Join(calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+}
+
+func TestSplitTokens(t *testing.T) {
+	got := splitTokens(" a, ,b ,")
+	if strings.Join(got, "|") != "a|b" {
+		t.Fatalf("splitTokens = %q", got)
+	}
+	if len(splitTokens("")) != 0 {
+		t.Fatal("expected no tokens from an empty string")
+	}
+}

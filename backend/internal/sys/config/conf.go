@@ -219,7 +219,10 @@ func (c OIDCConf) MarshalJSON() ([]byte, error) {
 }
 
 type BarcodeAPIConf struct {
-	TokenBarcodespider   string `yaml:"token_barcodespider"`
+	TokenBarcodespider string `yaml:"token_barcodespider"`
+	// TokenUpcitemdb is a comma-separated list of upcitemdb.com API keys. They are tried in turn,
+	// moving on when one is rate limited or rejected, before falling back to the keyless trial API.
+	TokenUpcitemdb       string `yaml:"token_upcitemdb"`
 	OpenFoodFactsContact string `yaml:"openfoodfacts_contact"`
 }
 
@@ -228,6 +231,9 @@ func (c BarcodeAPIConf) MarshalJSON() ([]byte, error) {
 	a := alias(c)
 	if a.TokenBarcodespider != "" {
 		a.TokenBarcodespider = redactedValue
+	}
+	if a.TokenUpcitemdb != "" {
+		a.TokenUpcitemdb = redactedValue
 	}
 	return json.Marshal(a)
 }

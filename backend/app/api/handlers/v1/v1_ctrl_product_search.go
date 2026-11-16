@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hay-kot/httpkit/errchain"
@@ -186,10 +187,64 @@ type BARCODESPIDER_COMResponse struct {
 	} `json:"Stores"`
 }
 
-func lookupUPCItemDB(iEan string) ([]repo.BarcodeProduct, error) {
-	resp, err := barcodeHTTPClient.Get("https://api.upcitemdb.com/prod/trial/lookup?upc=" + url.QueryEscape(iEan))
+// upcitemdbKeyIndex is the configured key that last answered, so later lookups start there
+// instead of spending a request on a key already known to be rate limited.
+var upcitemdbKeyIndex atomic.Int64
+
+// splitTokens parses a comma-separated token list, dropping blanks.
+func splitTokens(s string) []string {
+	var tokens []string
+	for _, tok := range strings.Split(s, ",") {
+		if tok = strings.TrimSpace(tok); tok != "" {
+			tokens = append(tokens, tok)
+		}
+	}
+	return tokens
+}
+
+// lookupUPCItemDB tries each configured key in turn, skipping ones that are rate limited or
+// rejected, and finally the keyless trial endpoint.
+func lookupUPCItemDB(keys []string, iEan string) ([]repo.BarcodeProduct, error) {
+	if len(keys) > 0 {
+		start := int(upcitemdbKeyIndex.Load()) % len(keys)
+		for i := range keys {
+			idx := (start + i) % len(keys)
+			products, status, err := fetchUPCItemDB(keys[idx], iEan)
+			switch status {
+			case http.StatusTooManyRequests, http.StatusUnauthorized, http.StatusForbidden:
+				log.Warn().Msgf("upcitemdb.com key %d of %d unavailable (status %d), trying next", idx+1, len(keys), status)
+				continue
+			}
+			upcitemdbKeyIndex.Store(int64(idx))
+			return products, err
+		}
+		log.Warn().Msg("all upcitemdb.com keys unavailable, falling back to the trial API")
+	}
+
+	products, _, err := fetchUPCItemDB("", iEan)
+	return products, err
+}
+
+// fetchUPCItemDB performs one lookup, against the paid API when key is set and the trial API
+// otherwise. The HTTP status is returned so callers can tell rate limiting from other failures.
+func fetchUPCItemDB(key string, iEan string) ([]repo.BarcodeProduct, int, error) {
+	endpoint := "https://api.upcitemdb.com/prod/trial/lookup?upc="
+	if key != "" {
+		endpoint = "https://api.upcitemdb.com/prod/v1/lookup?upc="
+	}
+
+	req, err := http.NewRequest(http.MethodGet, endpoint+url.QueryEscape(iEan), nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if key != "" {
+		req.Header.Set("user_key", key)
+		req.Header.Set("key_type", "3scale")
+	}
+
+	resp, err := barcodeHTTPClient.Do(req)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	defer func() {
@@ -197,11 +252,16 @@ func lookupUPCItemDB(iEan string) ([]repo.BarcodeProduct, error) {
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("API returned status code: %d", resp.StatusCode)
+		return nil, resp.StatusCode, fmt.Errorf("API returned status code: %d", resp.StatusCode)
 	}
 
+	products, err := parseUPCItemDB(resp.Body, iEan)
+	return products, resp.StatusCode, err
+}
+
+func parseUPCItemDB(body io.Reader, iEan string) ([]repo.BarcodeProduct, error) {
 	var result UPCITEMDBResponse
-	if err := decodeBarcodeResponse(resp.Body, &result); err != nil {
+	if err := decodeBarcodeResponse(body, &result); err != nil {
 		log.Error().Msg("Can not unmarshal JSON from upcitemdb.com")
 		return nil, err
 	}
@@ -471,6 +531,8 @@ func (ctrl *V1Controller) HandleProductSearchFromBarcode(conf config.BarcodeAPIC
 		EAN string `schema:"productEAN" validate:"required,max=80"`
 	}
 
+	upcitemdbKeys := splitTokens(conf.TokenUpcitemdb)
+
 	return func(w http.ResponseWriter, r *http.Request) error {
 		q, err := adapters.DecodeQuery[query](r)
 		if err != nil {
@@ -491,7 +553,7 @@ func (ctrl *V1Controller) HandleProductSearchFromBarcode(conf config.BarcodeAPIC
 		}
 		lookups := []lookup{{
 			name: "upcitemdb.com",
-			run:  func() ([]repo.BarcodeProduct, error) { return lookupUPCItemDB(q.EAN) },
+			run:  func() ([]repo.BarcodeProduct, error) { return lookupUPCItemDB(upcitemdbKeys, q.EAN) },
 		}}
 
 		if conf.TokenBarcodespider != "" {
