@@ -376,7 +376,8 @@
       if (result.error) {
         entry.status = "error";
         entry.error = t("errors.api_failure") + result.error;
-      } else if (!result.data || result.data.length === 0) {
+      } else if (!Array.isArray(result.data) || result.data.length === 0) {
+        // A 204 (no provider matched, or every provider failed) comes back from the client as {}, not []
         entry.status = "not_found";
         entry.products = [];
         entry.selected = -1;
