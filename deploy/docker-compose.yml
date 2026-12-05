@@ -1,0 +1,49 @@
+# Local Homebox deployment, built from this repo's source.
+# Deploy with ./deploy/deploy.sh (or `docker-compose up -d --build` from this folder).
+#
+# Not committed (see deploy/.gitignore): .env, certs/, data/, backups/
+name: homebox
+
+services:
+  homebox:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        - VERSION=${HBOX_BUILD_VERSION:-local}
+        - COMMIT=${HBOX_BUILD_COMMIT:-unknown}
+        - BUILD_TIME=${HBOX_BUILD_TIME:-0001-01-01T00:00:00Z}
+    image: homebox:local
+    container_name: homebox
+    restart: unless-stopped
+    environment:
+      - HBOX_MODE=production
+      - HBOX_LOG_LEVEL=info
+      - HBOX_LOG_FORMAT=text
+      - HBOX_WEB_MAX_UPLOAD_SIZE=25
+      - HBOX_OPTIONS_ALLOW_ANALYTICS=false
+      - HBOX_OPTIONS_TRUST_PROXY=true
+      - HBOX_AUTH_API_KEY_PEPPER=${HBOX_AUTH_API_KEY_PEPPER}
+      # Optional: free/paid token from barcodespider.com improves UPC lookups for board games & collectibles
+      - HBOX_BARCODE_TOKEN_BARCODESPIDER=${HBOX_BARCODE_TOKEN_BARCODESPIDER:-}
+      # Optional: comma-separated upcitemdb.com API keys, tried in turn when one is rate limited;
+      # the free trial API is used last (and only, when unset).
+      - HBOX_BARCODE_TOKEN_UPCITEMDB=${HBOX_BARCODE_TOKEN_UPCITEMDB:-}
+      - HBOX_BARCODE_OPEN_FOOD_FACTS_CONTACT=${HBOX_BARCODE_OPEN_FOOD_FACTS_CONTACT:-}
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:7745:7745"
+
+  caddy:
+    image: caddy:2.10-alpine
+    container_name: homebox-https
+    restart: unless-stopped
+    depends_on: [homebox]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs/homebox.pem:/certs/homebox.pem:ro
+      - ./certs/homebox-key.pem:/certs/homebox-key.pem:ro
+      - ./certs/rootCA.pem:/certs/rootCA.pem:ro
+    ports:
+      - "7443:443"

@@ -1,0 +1,5 @@
+# Secrets and live data never go to git
+.env
+certs/
+data/
+backups/

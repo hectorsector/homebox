@@ -1,0 +1,9 @@
+:443 {
+	tls /certs/homebox.pem /certs/homebox-key.pem
+	# Download this on your phone and trust it to allow the camera scanner
+	handle /rootCA.pem {
+		root * /certs
+		file_server
+	}
+	reverse_proxy homebox:7745
+}

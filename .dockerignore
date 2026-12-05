@@ -23,3 +23,6 @@
 **/values.dev.yaml
 README.md
 !Dockerfile.rootless
+
+# local deployment folder (contains live data and secrets)
+deploy/
