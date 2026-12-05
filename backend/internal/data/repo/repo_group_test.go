@@ -70,6 +70,50 @@ func Test_Group_Update(t *testing.T) {
 	assert.Equal(t, 1, stats.TotalLocations)
 }*/
 
+func Test_Group_StatsGroup_SoldTotals(t *testing.T) {
+	ctx := context.Background()
+
+	before, err := tRepos.Groups.StatsGroup(ctx, tGroup.ID)
+	require.NoError(t, err)
+
+	entities := useEntities(t, 3)
+
+	// Two sold items and one unsold item; only the sold ones should count.
+	updates := []struct {
+		purchase float64
+		sold     float64
+	}{
+		{purchase: 40, sold: 100},
+		{purchase: 60, sold: 100},
+		{purchase: 500, sold: 0},
+	}
+
+	for i, u := range updates {
+		e := entities[i]
+		data := EntityUpdate{
+			ID:            e.ID,
+			Name:          e.Name,
+			PurchasePrice: u.purchase,
+			SoldPrice:     u.sold,
+			Quantity:      e.Quantity,
+		}
+		if e.EntityType != nil {
+			data.EntityTypeID = e.EntityType.ID
+		}
+		if e.Parent != nil {
+			data.ParentID = e.Parent.ID
+		}
+		_, err := tRepos.Entities.UpdateByGroup(ctx, tGroup.ID, data)
+		require.NoError(t, err)
+	}
+
+	after, err := tRepos.Groups.StatsGroup(ctx, tGroup.ID)
+	require.NoError(t, err)
+
+	assert.InDelta(t, 200, after.TotalSoldPrice-before.TotalSoldPrice, 0.001)
+	assert.InDelta(t, 100, after.TotalSoldPurchasePrice-before.TotalSoldPurchasePrice, 0.001)
+}
+
 func Test_Group_IsMember(t *testing.T) {
 	ctx := context.Background()
 

@@ -90,6 +90,10 @@ type (
 		TotalTags         int     `json:"totalTags"`
 		TotalItemPrice    float64 `json:"totalItemPrice"`
 		TotalWithWarranty int     `json:"totalWithWarranty"`
+		// TotalSoldPrice is the sum of sold prices across all items that have been sold.
+		TotalSoldPrice float64 `json:"totalSoldPrice"`
+		// TotalSoldPurchasePrice is the sum of purchase prices for those same sold items.
+		TotalSoldPurchasePrice float64 `json:"totalSoldPurchasePrice"`
 	}
 
 	ValueOverTimeEntry struct {
@@ -260,21 +264,36 @@ func (r *GroupRepository) StatsGroup(ctx context.Context, gid uuid.UUID) (GroupS
                     AND e.archived = false
                     AND et.is_location = false
                     AND (e.lifetime_warranty = true OR e.warranty_expires > $1)
-                ) AS total_with_warranty;
+                ) AS total_with_warranty,
+            (SELECT SUM(e.sold_price) FROM entities e JOIN entity_types et ON et.id = e.entity_type_entities WHERE e.group_entities = $2 AND et.is_location = false AND e.sold_price > 0) AS total_sold_price,
+            (SELECT SUM(e.purchase_price) FROM entities e JOIN entity_types et ON et.id = e.entity_type_entities WHERE e.group_entities = $2 AND et.is_location = false AND e.sold_price > 0) AS total_sold_purchase_price;
 `
 	var stats GroupStatistics
 	row := r.db.Sql().QueryRowContext(ctx, q, sqliteDateFormat(time.Now()), gid)
 
 	var maybeTotalItemPrice *float64
 	var maybeTotalWithWarranty *int
+	var maybeTotalSoldPrice *float64
+	var maybeTotalSoldPurchasePrice *float64
 
-	err := row.Scan(&stats.TotalUsers, &stats.TotalItems, &stats.TotalLocations, &stats.TotalTags, &maybeTotalItemPrice, &maybeTotalWithWarranty)
+	err := row.Scan(
+		&stats.TotalUsers,
+		&stats.TotalItems,
+		&stats.TotalLocations,
+		&stats.TotalTags,
+		&maybeTotalItemPrice,
+		&maybeTotalWithWarranty,
+		&maybeTotalSoldPrice,
+		&maybeTotalSoldPurchasePrice,
+	)
 	if err != nil {
 		return GroupStatistics{}, err
 	}
 
 	stats.TotalItemPrice = orDefault(maybeTotalItemPrice, 0)
 	stats.TotalWithWarranty = orDefault(maybeTotalWithWarranty, 0)
+	stats.TotalSoldPrice = orDefault(maybeTotalSoldPrice, 0)
+	stats.TotalSoldPurchasePrice = orDefault(maybeTotalSoldPurchasePrice, 0)
 
 	return stats, nil
 }

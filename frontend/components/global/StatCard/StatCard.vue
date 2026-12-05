@@ -6,6 +6,7 @@
     <CardContent class="p-0 text-2xl font-bold">
       <Currency v-if="type === 'currency'" :amount="value" />
       <template v-if="type === 'number'">{{ value }}</template>
+      <template v-if="type === 'percent'">{{ value.toFixed(1) }}%</template>
     </CardContent>
     <CardFooter v-if="subtitle">{{ subtitle }}</CardFooter>
   </Card>

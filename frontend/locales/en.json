@@ -517,6 +517,7 @@
         "yes": "Yes"
     },
     "home": {
+        "profit_margin": "Profit Margin",
         "quick_statistics": "Quick Statistics",
         "recently_added": "Recently Added",
         "storage_locations": "Storage Locations",

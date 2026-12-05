@@ -1099,6 +1099,10 @@ export interface GroupStatistics {
   totalItemPrice: number;
   totalItems: number;
   totalLocations: number;
+  /** TotalSoldPrice is the sum of sold prices across all items that have been sold. */
+  totalSoldPrice: number;
+  /** TotalSoldPurchasePrice is the sum of purchase prices for those same sold items. */
+  totalSoldPurchasePrice: number;
   totalTags: number;
   totalUsers: number;
   totalWithWarranty: number;
