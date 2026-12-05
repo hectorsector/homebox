@@ -41,7 +41,7 @@ This file only exists on the `local` branch. Never include it in an upstream PR.
   The `docker-buildx` plugin is installed and required, because the Dockerfile uses BuildKit cache mounts.
 - `task`, `pnpm`, and `swag` are **not** on PATH, so the Taskfile commands in `.github/AGENTS.md` won't run as written:
   - Frontend tools: `cd frontend && ./node_modules/.bin/eslint …` / `./node_modules/.bin/nuxi typecheck`.
-  - The frontend typecheck has ~190 errors on upstream `main` already. Check that the count doesn't
+  - The frontend typecheck already has ~190 errors, all from existing code (192 as of Dec 2026). Check that the count doesn't
     increase and that none are in files you touched; don't try to fix them all.
   - Swagger/TS types: `swag` isn't installed, so update `frontend/lib/api/types/data-contracts.ts` by hand
     for small API changes, and regenerate properly (`go install github.com/swaggo/swag/cmd/swag@latest`)
